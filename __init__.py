@@ -1,3 +1,4 @@
+import math
 import bpy
 from . import helper, blender_nerf_ui, sof_ui, tsc_ui, cos_ui, sof_operator, tsc_operator, cos_operator
 
@@ -86,7 +87,7 @@ PROPS = [
     ('cos_use_spiral', bpy.props.BoolProperty(name='Use Spiral', description='Whether to use NeRF-style spiral sampling instead of random sphere sampling', default=True) ),
     ('cos_spiral_rotations', bpy.props.FloatProperty(name='Rotations', description='Number of rotations around the center object in spiral trajectory', default=1.0, soft_min=0.1, soft_max=10.0) ),
     ('cos_spiral_up_var', bpy.props.FloatProperty(name='Height Variation', description='Vertical height variation range in spiral trajectory (0 = no variation)', default=0.0, soft_min=0.0, soft_max=1.0) ),
-    ('cos_spiral_z_offset', bpy.props.FloatProperty(name='Spiral Z Offset', description='Move spiral camera positions up or down relative to the Location in world Z', default=0.0, unit='LENGTH', update=helper.properties_ui_upd) ),
+    ('cos_spiral_elevation', bpy.props.FloatProperty(name='Spiral Elevation', description='Adjust spiral camera elevation along the sphere surface; positive moves up and negative moves down', default=0.0, soft_min=-math.pi / 4.0, soft_max=math.pi / 4.0, unit='ROTATION', update=helper.properties_ui_upd) ),
     ('ffmpeg_executable', bpy.props.StringProperty(name='FFmpeg Executable', description='FFmpeg command on PATH or full executable path', default='ffmpeg', subtype='FILE_PATH') ),
 
     # cos automatic properties

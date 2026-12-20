@@ -144,17 +144,19 @@ def sample_from_sphere(scene):
         # Angle progresses linearly through spiral rotations
         theta = progress * 2 * math.pi * scene.cos_spiral_rotations
         
-        # Vertical component: base elevation angle + optional sinusoidal variation
+        # Vertical component: base elevation angle + spiral elevation adjustment
         # Start from upper_views constraint: if upper_views is True, phi stays in upper hemisphere
         base_elevation = math.pi / 4.0  # 45 degrees elevation by default
         
         if scene.cos_spiral_up_var > 0:
             # Add sinusoidal height variation
             height_variation = math.sin(progress * 2 * math.pi) * scene.cos_spiral_up_var * (math.pi / 6.0)
-            phi = base_elevation + height_variation
+            phi = base_elevation + height_variation - scene.cos_spiral_elevation
         else:
-            phi = base_elevation
+            phi = base_elevation - scene.cos_spiral_elevation
         
+        phi = max(0.0, min(phi, math.pi))
+
         # Constrain to upper hemisphere if needed
         if scene.upper_views:
             phi = max(0.0, min(phi, math.pi / 2.0))  # Clamp to [0, π/2]
@@ -183,8 +185,6 @@ def sample_from_sphere(scene):
     point = scene.sphere_radius * mathutils.Vector(scene.sphere_scale) * unit
     rotation = mathutils.Euler(scene.sphere_rotation).to_matrix()
     point = mathutils.Vector(scene.sphere_location) + rotation @ point
-    if scene.cos_use_spiral:
-        point.z += scene.cos_spiral_z_offset
 
     return point
 

@@ -100,6 +100,15 @@ class CameraOnSphere(blender_nerf_operator.BlenderNeRF_Operator):
                 'frame_step': scene.frame_step
             })
 
+            if scene.cos_use_spiral:
+                render_queue.append({
+                    'camera': sphere_camera.name,
+                    'directory': output_path,
+                    'frame_end': scene.frame_start + scene.cos_nb_frames - 1,
+                    'frame_step': 1,
+                    'video': True
+                })
+
         if render_queue:
             if not helper.set_center_crop(scene, crop_size=800):
                 self.report({'ERROR'}, 'COS images must be rendered at least 800x800 to apply center crop.')

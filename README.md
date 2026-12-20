@@ -135,6 +135,8 @@ Note that activating the `Sphere` and `Camera` properties creates a `BlenderNeRF
 
 `Frames` amount of training frames will be captured using the `BlenderNeRF Camera` object, starting from the scene start frame. Finally, keep in mind that the training camera is locked in place and cannot manually be moved.
 
+When spiral sampling and training data are enabled, the dataset also includes a `cos.mp4` video of the training camera path.
+
 
 ## Tips for Optimal Results
 

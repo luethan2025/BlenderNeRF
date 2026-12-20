@@ -309,6 +309,8 @@ def set_render_background(scene):
     scene.init_render_film_transparent = scene.render.film_transparent
     scene.init_render_file_format = scene.render.image_settings.file_format
     scene.init_render_color_mode = scene.render.image_settings.color_mode
+    scene.init_render_ffmpeg_format = scene.render.ffmpeg.format
+    scene.init_render_ffmpeg_codec = scene.render.ffmpeg.codec
     scene.init_world = scene.world
     scene.init_render_world_temp = None
 
@@ -328,6 +330,8 @@ def restore_render_background(scene):
     scene.render.film_transparent = scene.init_render_film_transparent
     scene.render.image_settings.file_format = scene.init_render_file_format
     scene.render.image_settings.color_mode = scene.init_render_color_mode
+    scene.render.ffmpeg.format = scene.init_render_ffmpeg_format
+    scene.render.ffmpeg.codec = scene.init_render_ffmpeg_codec
     scene.world = scene.init_world
     if scene.init_render_world_temp is not None and scene.init_render_world_temp.users == 0:
         bpy.data.worlds.remove(scene.init_render_world_temp)
@@ -343,7 +347,15 @@ def start_next_render(scene):
     scene.camera = scene.objects[render_pass['camera']]
     scene.frame_step = render_pass['frame_step']
     scene.frame_end = render_pass['frame_end']
-    scene.render.filepath = os.path.join(render_pass['directory'], '')
+    if render_pass.get('video'):
+        scene.render.image_settings.file_format = 'FFMPEG'
+        scene.render.image_settings.color_mode = 'RGB'
+        scene.render.ffmpeg.format = 'MPEG4'
+        scene.render.ffmpeg.codec = 'H264'
+        scene.render.film_transparent = False
+        scene.render.filepath = os.path.join(render_pass['directory'], 'cos')
+    else:
+        scene.render.filepath = os.path.join(render_pass['directory'], '')
     os.makedirs(render_pass['directory'], exist_ok=True)
     bpy.ops.render.render('INVOKE_DEFAULT', animation=True, write_still=True)
 

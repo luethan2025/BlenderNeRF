@@ -40,6 +40,8 @@ PROPS = [
     ('init_render_film_transparent', bpy.props.BoolProperty(name='Initial Film Transparent') ),
     ('init_render_file_format', bpy.props.StringProperty(name='Initial Render File Format') ),
     ('init_render_color_mode', bpy.props.StringProperty(name='Initial Render Color Mode') ),
+    ('init_render_ffmpeg_format', bpy.props.StringProperty(name='Initial Render FFmpeg Format') ),
+    ('init_render_ffmpeg_codec', bpy.props.StringProperty(name='Initial Render FFmpeg Codec') ),
     ('init_world', bpy.props.PointerProperty(type=bpy.types.World, name='Initial World') ),
     ('init_render_world_temp', bpy.props.PointerProperty(type=bpy.types.World, name='Temporary Render World') ),
     ('init_use_border', bpy.props.BoolProperty(name='Init Use Border') ),

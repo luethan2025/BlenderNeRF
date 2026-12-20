@@ -380,6 +380,10 @@ def upd_on():
 
 ## blender handler functions
 
+def close_render_window():
+    if bpy.ops.render.view_cancel.poll():
+        bpy.ops.render.view_cancel()
+
 # reset properties back to intial
 @persistent
 def post_render(scene):
@@ -419,6 +423,7 @@ def post_render(scene):
         # compress dataset and remove folder (only keep zip)
         shutil.make_archive(output_path, 'zip', output_path) # output filename = output_path
         shutil.rmtree(output_path)
+        bpy.app.timers.register(close_render_window, first_interval=0.1)
 
 @persistent
 def cancel_render(scene):

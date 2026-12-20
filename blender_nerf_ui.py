@@ -21,6 +21,19 @@ class BlenderNeRF_UI(bpy.types.Panel):
         row.prop(scene, 'val_data', toggle=True)
         row.prop(scene, 'test_data', toggle=True)
 
+        if scene.render_stage:
+            box = layout.box()
+            box.label(text=scene.render_stage)
+            if scene.render_stage == 'Encoding animation.mp4':
+                progress = box.row()
+                progress.enabled = False
+                progress.prop(scene, 'render_progress', text='Encoding', slider=True)
+
+            elapsed = int(scene.render_elapsed)
+            box.label(text=f"Stage time: {elapsed // 3600:02d}:{(elapsed % 3600) // 60:02d}:{elapsed % 60:02d}")
+            if scene.render_status:
+                box.label(text=scene.render_status, icon='ERROR')
+
         if not (scene.train_data or scene.val_data or scene.test_data):
             layout.label(text='Nothing will happen!')
 

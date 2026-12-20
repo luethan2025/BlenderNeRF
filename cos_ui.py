@@ -34,6 +34,8 @@ class COS_UI(bpy.types.Panel):
             layout.prop(scene, 'cos_spiral_rotations')
             layout.prop(scene, 'cos_spiral_up_var')
             layout.prop(scene, 'upper_views', toggle=True)
+            if scene.train_data:
+                layout.prop(scene, 'ffmpeg_executable')
         else:
             layout.prop(scene, 'seed')
             layout.prop(scene, 'cos_nb_frames')

@@ -29,6 +29,16 @@ class CameraOnSphere(blender_nerf_operator.BlenderNeRF_Operator):
            self.report({'ERROR'}, error_messages[0])
            return {'FINISHED'}
 
+        ffmpeg_executable = None
+        if scene.train_data and scene.cos_use_spiral:
+            ffmpeg_executable = helper.find_ffmpeg(scene.ffmpeg_executable)
+            if not ffmpeg_executable:
+                self.report(
+                    {'ERROR'},
+                    f"FFmpeg executable not found: {scene.ffmpeg_executable}"
+                )
+                return {'FINISHED'}
+
         scale = scene.render.resolution_percentage / 100
         width = scene.render.resolution_x * scale
         height = scene.render.resolution_y * scale
@@ -104,8 +114,13 @@ class CameraOnSphere(blender_nerf_operator.BlenderNeRF_Operator):
                 render_queue.append({
                     'camera': sphere_camera.name,
                     'directory': output_path,
+                    'frame_start': scene.frame_start,
                     'frame_end': scene.frame_start + scene.cos_nb_frames - 1,
                     'frame_step': 1,
+                    'frame_count': scene.cos_nb_frames,
+                    'fps': scene.render.fps,
+                    'fps_base': scene.render.fps_base,
+                    'ffmpeg_executable': ffmpeg_executable,
                     'video': True
                 })
 

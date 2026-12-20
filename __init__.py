@@ -40,6 +40,7 @@ PROPS = [
     ('init_render_film_transparent', bpy.props.BoolProperty(name='Initial Film Transparent') ),
     ('init_render_file_format', bpy.props.StringProperty(name='Initial Render File Format') ),
     ('init_render_color_mode', bpy.props.StringProperty(name='Initial Render Color Mode') ),
+    ('init_render_use_file_extension', bpy.props.BoolProperty(name='Initial Use File Extension') ),
     ('init_render_ffmpeg_format', bpy.props.StringProperty(name='Initial Render FFmpeg Format') ),
     ('init_render_ffmpeg_codec', bpy.props.StringProperty(name='Initial Render FFmpeg Codec') ),
     ('init_world', bpy.props.PointerProperty(type=bpy.types.World, name='Initial World') ),
@@ -52,6 +53,10 @@ PROPS = [
     ('init_border_max_y', bpy.props.FloatProperty(name='Init Border Max Y') ),
     ('rendering', bpy.props.BoolVectorProperty(name='Rendering', description='Whether one of the SOF, TTC or COS methods is rendering', default=(False, False, False), size=3) ),
     ('blendernerf_version', bpy.props.StringProperty(name='BlenderNeRF Version', default=VERSION) ),
+    ('render_stage', bpy.props.StringProperty(name='Render Stage') ),
+    ('render_status', bpy.props.StringProperty(name='Render Status', maxlen=1024) ),
+    ('render_progress', bpy.props.FloatProperty(name='Video Encoding Progress', default=0.0, min=0.0, max=100.0, subtype='PERCENTAGE') ),
+    ('render_elapsed', bpy.props.FloatProperty(name='Render Stage Elapsed', default=0.0, min=0.0) ),
 
     # sof properties
     ('sof_dataset_name', bpy.props.StringProperty(name='Name', description='Name of the SOF dataset : the data will be stored under <save path>/<name>', default='dataset') ),
@@ -81,6 +86,7 @@ PROPS = [
     ('cos_use_spiral', bpy.props.BoolProperty(name='Use Spiral', description='Whether to use NeRF-style spiral sampling instead of random sphere sampling', default=True) ),
     ('cos_spiral_rotations', bpy.props.FloatProperty(name='Rotations', description='Number of rotations around the center object in spiral trajectory', default=1.0, soft_min=0.1, soft_max=10.0) ),
     ('cos_spiral_up_var', bpy.props.FloatProperty(name='Height Variation', description='Vertical height variation range in spiral trajectory (0 = no variation)', default=0.0, soft_min=0.0, soft_max=1.0) ),
+    ('ffmpeg_executable', bpy.props.StringProperty(name='FFmpeg Executable', description='FFmpeg command on PATH or full executable path', default='ffmpeg', subtype='FILE_PATH') ),
 
     # cos automatic properties
     ('sphere_exists', bpy.props.BoolProperty(name='Sphere Exists', description='Whether the sphere exists', default=False) ),
@@ -90,6 +96,7 @@ PROPS = [
     ('init_active_camera', bpy.props.PointerProperty(type=bpy.types.Object, name='Init active camera', description='Pointer to initial active camera', poll=helper.poll_is_camera) ),
     ('init_frame_end', bpy.props.IntProperty(name='Initial Frame End') ),
     ('render_queue', bpy.props.StringProperty(name='Render Queue') ),
+    ('render_current_pass', bpy.props.StringProperty(name='Current Render Pass') ),
 ]
 
 # classes to register / unregister

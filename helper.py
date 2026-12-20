@@ -4,6 +4,9 @@ import shutil
 import random
 import math
 import mathutils
+import subprocess
+import tempfile
+import time
 import bpy
 from bpy.app.handlers import persistent
 
@@ -13,6 +16,8 @@ EMPTY_NAME = 'BlenderNeRF Sphere'
 CAMERA_NAME = 'BlenderNeRF Camera'
 BRIGHTNESS_MATERIAL_STATE = {}
 BRIGHTNESS_SCENE_STATE = {}
+RENDER_PROGRESS_STATE = {}
+VIDEO_ENCODERS = {}
 
 ## property poll and update functions
 
@@ -309,6 +314,7 @@ def set_render_background(scene):
     scene.init_render_film_transparent = scene.render.film_transparent
     scene.init_render_file_format = scene.render.image_settings.file_format
     scene.init_render_color_mode = scene.render.image_settings.color_mode
+    scene.init_render_use_file_extension = scene.render.use_file_extension
     scene.init_render_ffmpeg_format = scene.render.ffmpeg.format
     scene.init_render_ffmpeg_codec = scene.render.ffmpeg.codec
     scene.init_world = scene.world
@@ -330,12 +336,200 @@ def restore_render_background(scene):
     scene.render.film_transparent = scene.init_render_film_transparent
     scene.render.image_settings.file_format = scene.init_render_file_format
     scene.render.image_settings.color_mode = scene.init_render_color_mode
+    scene.render.use_file_extension = scene.init_render_use_file_extension
     scene.render.ffmpeg.format = scene.init_render_ffmpeg_format
     scene.render.ffmpeg.codec = scene.init_render_ffmpeg_codec
     scene.world = scene.init_world
     if scene.init_render_world_temp is not None and scene.init_render_world_temp.users == 0:
         bpy.data.worlds.remove(scene.init_render_world_temp)
     scene.init_render_world_temp = None
+
+def find_ffmpeg(executable):
+    return shutil.which(os.path.expanduser(executable)) if executable else None
+
+def _set_render_stage(scene, stage, reset_progress=True):
+    state = RENDER_PROGRESS_STATE.get(scene.as_pointer())
+    if state is not None:
+        state['stage_started_at'] = time.monotonic()
+    scene.render_stage = stage
+    scene.render_elapsed = 0.0
+    if reset_progress:
+        scene.render_progress = 0.0
+
+def _redraw_render_progress():
+    for window in bpy.context.window_manager.windows:
+        for area in window.screen.areas:
+            area.tag_redraw()
+
+def _update_render_elapsed(scene):
+    state = RENDER_PROGRESS_STATE.get(scene.as_pointer())
+    if state is None:
+        return None
+    scene.render_elapsed = time.monotonic() - state['stage_started_at']
+    _redraw_render_progress()
+    return 0.5
+
+def _read_encoder_frame(progress_path):
+    try:
+        with open(progress_path, encoding='utf-8') as progress_file:
+            lines = progress_file.readlines()
+    except FileNotFoundError:
+        return 0
+
+    for line in reversed(lines):
+        if line.startswith('frame='):
+            try:
+                return max(0, int(line.partition('=')[2].strip()))
+            except ValueError:
+                continue
+    return 0
+
+def _read_encoder_error(error_path):
+    with open(error_path, 'rb') as error_file:
+        error_file.seek(0, os.SEEK_END)
+        error_file.seek(max(0, error_file.tell() - 4096))
+        return error_file.read().decode('utf-8', errors='replace').strip()
+
+def _restore_render_state(scene):
+    scene.frame_step = scene.init_frame_step
+    scene.frame_end = scene.init_frame_end
+
+    if scene.rendering[2]:
+        restore_center_crop(scene)
+        restore_cos_brightness()
+        if not scene.init_camera_exists and CAMERA_NAME in scene.objects.keys():
+            delete_camera(scene, CAMERA_NAME)
+        if not scene.init_sphere_exists and EMPTY_NAME in scene.objects.keys():
+            objects = bpy.data.objects
+            objects.remove(objects[EMPTY_NAME], do_unlink=True)
+            scene.show_sphere = False
+            scene.sphere_exists = False
+
+    scene.camera = scene.init_active_camera
+    scene.render_queue = ''
+    scene.render_current_pass = ''
+    scene.render.filepath = scene.init_output_path
+    restore_render_background(scene)
+
+def _fail_video_encoding(scene, message, remove_output=True):
+    state = VIDEO_ENCODERS.pop(scene.as_pointer(), None)
+    if remove_output and state and os.path.exists(state['output_path']):
+        try:
+            os.remove(state['output_path'])
+        except OSError as error:
+            message = f'{message} Could not remove incomplete MP4: {error}'
+    if state:
+        try:
+            shutil.rmtree(state['frames_directory'])
+        except FileNotFoundError:
+            pass
+        except OSError as error:
+            message = f'{message} Could not remove temporary frames: {error}'
+    _restore_render_state(scene)
+    scene.rendering = (False, False, False)
+    scene.render_stage = 'Video encoding failed'
+    scene.render_status = message
+    scene.render_progress = 0.0
+    RENDER_PROGRESS_STATE.pop(scene.as_pointer(), None)
+    _redraw_render_progress()
+
+def _finish_render(scene):
+    dataset_names = (scene.sof_dataset_name, scene.ttc_dataset_name, scene.cos_dataset_name)
+    method_dataset_name = dataset_names[list(scene.rendering).index(True)]
+
+    _set_render_stage(scene, 'Creating dataset ZIP', reset_progress=False)
+    _restore_render_state(scene)
+
+    output_dir = bpy.path.clean_name(method_dataset_name)
+    output_path = os.path.join(scene.save_path, output_dir)
+    shutil.make_archive(output_path, 'zip', output_path)
+    shutil.rmtree(output_path)
+
+    scene.rendering = (False, False, False)
+    scene.render_stage = 'Complete'
+    scene.render_status = ''
+    scene.render_progress = 100.0
+    RENDER_PROGRESS_STATE.pop(scene.as_pointer(), None)
+    bpy.app.timers.register(close_render_window, first_interval=0.1)
+
+def _start_video_encoder(scene, render_pass):
+    output_path = os.path.join(render_pass['directory'], 'animation.mp4')
+    progress_path = os.path.join(render_pass['frames_directory'], 'ffmpeg-progress.txt')
+    error_path = os.path.join(render_pass['frames_directory'], 'ffmpeg-error.txt')
+    fps = render_pass['fps'] / render_pass['fps_base']
+    image_pattern = os.path.join(render_pass['frames_directory'], 'frame_%04d.png')
+    command = [
+        render_pass['ffmpeg_executable'],
+        '-hide_banner',
+        '-loglevel', 'error',
+        '-y',
+        '-framerate', f'{fps:.8g}',
+        '-start_number', str(render_pass['frame_start']),
+        '-i', image_pattern,
+        '-frames:v', str(render_pass['frame_count']),
+        '-c:v', 'libx264',
+        '-preset', 'medium',
+        '-crf', '23',
+        '-pix_fmt', 'yuv420p',
+        '-progress', 'pipe:1',
+        '-nostats',
+        output_path,
+    ]
+
+    VIDEO_ENCODERS[scene.as_pointer()] = {
+        'process': None,
+        'progress_path': progress_path,
+        'error_path': error_path,
+        'frames_directory': render_pass['frames_directory'],
+        'frame_count': render_pass['frame_count'],
+        'output_path': output_path,
+    }
+
+    try:
+        with open(progress_path, 'w', encoding='utf-8') as progress_file, open(error_path, 'w', encoding='utf-8') as error_file:
+            process = subprocess.Popen(command, stdout=progress_file, stderr=error_file)
+    except OSError as error:
+        _fail_video_encoding(scene, f'Could not start FFmpeg: {error}')
+        return
+
+    VIDEO_ENCODERS[scene.as_pointer()]['process'] = process
+    _set_render_stage(scene, 'Encoding animation.mp4')
+    bpy.app.timers.register(lambda: _poll_video_encoder(scene), first_interval=0.25)
+
+def _poll_video_encoder(scene):
+    state = VIDEO_ENCODERS.get(scene.as_pointer())
+    if state is None:
+        return None
+
+    frames_done = _read_encoder_frame(state['progress_path'])
+    process = state['process']
+    return_code = process.poll()
+    if return_code is None:
+        scene.render_progress = min(99.0, frames_done / state['frame_count'] * 100.0)
+        _redraw_render_progress()
+        return 0.25
+
+    if return_code != 0:
+        details = _read_encoder_error(state['error_path'])
+        message = f'FFmpeg exited with code {return_code}.'
+        if details:
+            message = f'{message} {details}'
+        _fail_video_encoding(scene, message)
+        return None
+
+    scene.render_progress = 100.0
+    try:
+        shutil.rmtree(state['frames_directory'])
+    except OSError as error:
+        _fail_video_encoding(
+            scene,
+            f'Could not remove temporary video frames: {error}',
+            remove_output=False
+        )
+        return None
+    VIDEO_ENCODERS.pop(scene.as_pointer(), None)
+    _finish_render(scene)
+    return None
 
 def start_next_render(scene):
     render_queue = json.loads(scene.render_queue)
@@ -344,23 +538,32 @@ def start_next_render(scene):
 
     render_pass = render_queue.pop(0)
     scene.render_queue = json.dumps(render_queue) if render_queue else ''
+    os.makedirs(render_pass['directory'], exist_ok=True)
+    if render_pass.get('video'):
+        render_pass['frames_directory'] = tempfile.mkdtemp(prefix='blendernerf-animation-')
+    scene.render_current_pass = json.dumps(render_pass)
     scene.camera = scene.objects[render_pass['camera']]
     scene.frame_step = render_pass['frame_step']
     scene.frame_end = render_pass['frame_end']
     if render_pass.get('video'):
-        scene.render.image_settings.file_format = 'FFMPEG'
+        scene.render.image_settings.file_format = 'PNG'
         scene.render.image_settings.color_mode = 'RGB'
-        scene.render.ffmpeg.format = 'MPEG4'
-        scene.render.ffmpeg.codec = 'H264'
+        scene.render.use_file_extension = True
         scene.render.film_transparent = False
-        scene.render.filepath = os.path.join(render_pass['directory'], 'animation')
+        scene.render.filepath = os.path.join(render_pass['frames_directory'], 'frame_')
+        _set_render_stage(scene, 'Rendering animation frames')
     else:
         scene.render.filepath = os.path.join(render_pass['directory'], '')
-    os.makedirs(render_pass['directory'], exist_ok=True)
+        _set_render_stage(scene, 'Rendering dataset images')
     bpy.ops.render.render('INVOKE_DEFAULT', animation=True, write_still=True)
 
 def start_render_queue(scene, render_queue):
     scene.render_queue = json.dumps(render_queue)
+    scene.render_current_pass = ''
+    scene.render_status = ''
+    scene.render_progress = 0.0
+    RENDER_PROGRESS_STATE[scene.as_pointer()] = {'stage_started_at': time.monotonic()}
+    bpy.app.timers.register(lambda: _update_render_elapsed(scene), first_interval=0.5)
     start_next_render(scene)
 
 def empty_fn(self, context): pass
@@ -392,43 +595,25 @@ def post_render(scene):
             bpy.app.timers.register(lambda: start_next_render(scene), first_interval=0.1)
             return
 
-        dataset_names = (scene.sof_dataset_name, scene.ttc_dataset_name, scene.cos_dataset_name)
-        method_dataset_name = dataset_names[ list(scene.rendering).index(True) ]
+        current_pass = json.loads(scene.render_current_pass) if scene.render_current_pass else {}
+        scene.render_current_pass = ''
+        if current_pass.get('video'):
+            _start_video_encoder(scene, current_pass)
+            return
 
-        scene.frame_step = scene.init_frame_step
-        scene.frame_end = scene.init_frame_end
-
-        if scene.rendering[2]: # cos : reset camera settings
-            restore_center_crop(scene)
-            restore_cos_brightness()
-            if not scene.init_camera_exists and CAMERA_NAME in scene.objects.keys():
-                delete_camera(scene, CAMERA_NAME)
-            if not scene.init_sphere_exists and EMPTY_NAME in scene.objects.keys():
-                objects = bpy.data.objects
-                objects.remove(objects[EMPTY_NAME], do_unlink=True)
-                scene.show_sphere = False
-                scene.sphere_exists = False
-
-        scene.camera = scene.init_active_camera
-
-        scene.rendering = (False, False, False)
-        scene.render_queue = ''
-        scene.render.filepath = scene.init_output_path # reset filepath
-        restore_render_background(scene)
-
-        # clean directory name (unsupported characters replaced) and output path
-        output_dir = bpy.path.clean_name(method_dataset_name)
-        output_path = os.path.join(scene.save_path, output_dir)
-
-        # compress dataset and remove folder (only keep zip)
-        shutil.make_archive(output_path, 'zip', output_path) # output filename = output_path
-        shutil.rmtree(output_path)
-        bpy.app.timers.register(close_render_window, first_interval=0.1)
+        _finish_render(scene)
 
 @persistent
 def cancel_render(scene):
     if any(scene.rendering):
+        if scene.render_current_pass:
+            current_pass = json.loads(scene.render_current_pass)
+            frames_directory = current_pass.get('frames_directory')
+            if frames_directory and os.path.isdir(frames_directory):
+                shutil.rmtree(frames_directory)
+        RENDER_PROGRESS_STATE.pop(scene.as_pointer(), None)
         scene.render_queue = ''
+        scene.render_current_pass = ''
         post_render(scene)
 
 # set initial property values (bpy.data and bpy.context require a loaded scene)

@@ -123,6 +123,7 @@ When `Val` is enabled, SOF uses the active camera for both validation and testin
 * `Lens` (by default set to **50 mm**) : focal length of the training camera
 * `Seed` (by default set to **0**) : seed to initialize the random camera view sampling procedure
 * `Frames` (by default set to **100**) : number of training frames sampled and rendered from the training sphere
+* `Spiral Z Offset` (by default set to **0 m**) : moves all spiral camera positions up or down relative to `Location` along world Z; positive values move up and negative values move down
 * `Sphere` (deactivated by default) : whether to show the training sphere from which random views will be sampled
 * `Train Camera` (deactivated by default) : whether to show the generated camera used for registering training data
 * `Upper Views` (deactivated by default) : whether to sample views from the upper training hemisphere only (rotation variant)

@@ -183,6 +183,8 @@ def sample_from_sphere(scene):
     point = scene.sphere_radius * mathutils.Vector(scene.sphere_scale) * unit
     rotation = mathutils.Euler(scene.sphere_rotation).to_matrix()
     point = mathutils.Vector(scene.sphere_location) + rotation @ point
+    if scene.cos_use_spiral:
+        point.z += scene.cos_spiral_z_offset
 
     return point
 

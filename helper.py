@@ -353,7 +353,7 @@ def start_next_render(scene):
         scene.render.ffmpeg.format = 'MPEG4'
         scene.render.ffmpeg.codec = 'H264'
         scene.render.film_transparent = False
-        scene.render.filepath = os.path.join(render_pass['directory'], 'cos')
+        scene.render.filepath = os.path.join(render_pass['directory'], 'animation')
     else:
         scene.render.filepath = os.path.join(render_pass['directory'], '')
     os.makedirs(render_pass['directory'], exist_ok=True)
